@@ -126,8 +126,6 @@ class JqStashApp(App):
         list_view.clear()
         for q in self.store.search(term):
             list_view.append(QueryListItem(q))
-        if list_view.children:
-            list_view.index = 0
 
     def action_paste_json(self) -> None:
         try:
