@@ -247,5 +247,9 @@ class JqStashApp(App):
         self.exit()
 
 
-if __name__ == "__main__":
+def main():
     JqStashApp().run()
+
+
+if __name__ == "__main__":
+    main()
