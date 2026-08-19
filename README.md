@@ -26,16 +26,20 @@ _TODO: add a screenshot or asciinema recording here._
 
 ## Install
 
+**From PyPI (recommended):**
+
 ```bash
-git clone https://github.com/<your-username>/jqstash.git
+pip install jqstash
+jqstash
+```
+
+**From source:**
+
+```bash
+git clone https://github.com/coderkan/jqstash.git
 cd jqstash
 python3 -m venv venv
 ./venv/bin/pip install -r requirements.txt
-```
-
-## Run
-
-```bash
 ./venv/bin/python main.py
 ```
 
