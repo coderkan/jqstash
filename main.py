@@ -12,7 +12,7 @@ from jq_runner import run_jq, JqError
 from query_store import QueryStore, Query
 
 
-_CTRL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]|\x1b\[[0-9;?]*[A-Za-z~]")
+_CTRL_CHARS = re.compile(r"\x1b\[[0-9;?]*[A-Za-z~]|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
 def _sanitize(text: str) -> str:
@@ -245,7 +245,10 @@ class JqStashApp(App):
         if not filter_:
             results.load_text("")
             return
-        json_input = self.query_one("#json_input", JsonInputArea).text
+        json_input = self.query_one("#json_input", JsonInputArea).text.strip()
+        if not json_input:
+            results.load_text("")
+            return
         try:
             output = run_jq(json_input, filter_)
         except JqError as exc:
