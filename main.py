@@ -1,5 +1,6 @@
 """TUI entry point."""
 import json
+import re
 
 import pyperclip
 from textual.app import App, ComposeResult
@@ -9,6 +10,23 @@ from textual.widgets import TextArea, ListView, ListItem, Label, Input, Footer, 
 
 from jq_runner import run_jq, JqError
 from query_store import QueryStore, Query
+
+
+_CTRL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]|\x1b\[[0-9;?]*[A-Za-z~]")
+
+
+def _sanitize(text: str) -> str:
+    """Strip ANSI escape codes and non-printable control chars (keep \\n and \\t)."""
+    return _CTRL_CHARS.sub("", text)
+
+
+class JsonInputArea(TextArea):
+    """TextArea that replaces all content on paste instead of inserting at cursor."""
+
+    def on_paste(self, event) -> None:
+        event.prevent_default()
+        event.stop()
+        self.load_text(_sanitize(event.text))
 
 
 class QueryListItem(ListItem):
@@ -105,7 +123,7 @@ class JqStashApp(App):
         with Horizontal():
             with Vertical(id="left_pane"):
                 yield Label("JSON INPUT  [CTRL+V paste | CTRL+O load | CTRL+F format | ESC clear]")
-                yield TextArea(id="json_input", language="json", theme="monokai")
+                yield JsonInputArea(id="json_input", language="json", theme="monokai")
             with Vertical(id="right_pane"):
                 yield Input(placeholder="Search queries...", id="search_bar")
                 yield Label("SAVED QUERIES  [↑↓ preview | N new | D delete]")
@@ -133,16 +151,16 @@ class JqStashApp(App):
         except Exception as exc:
             self.notify(f"Clipboard error: {exc}", severity="error")
             return
-        self.query_one("#json_input", TextArea).text = text
+        self.query_one("#json_input", JsonInputArea).load_text(_sanitize(text))
 
     def action_format_json(self) -> None:
-        json_input = self.query_one("#json_input", TextArea)
+        json_input = self.query_one("#json_input", JsonInputArea)
         try:
             parsed = json.loads(json_input.text)
         except json.JSONDecodeError as exc:
             self.notify(f"Invalid JSON: {exc}", severity="error")
             return
-        json_input.text = json.dumps(parsed, indent=2, ensure_ascii=False)
+        json_input.load_text(json.dumps(parsed, indent=2, ensure_ascii=False))
 
     def action_load_file(self) -> None:
         def handle(path: str | None) -> None:
@@ -153,7 +171,7 @@ class JqStashApp(App):
             except OSError as exc:
                 self.notify(f"Could not read file: {exc}", severity="error")
                 return
-            self.query_one("#json_input", TextArea).text = content
+            self.query_one("#json_input", JsonInputArea).load_text(content)
 
         self.push_screen(LoadFileModal(), handle)
 
@@ -165,9 +183,9 @@ class JqStashApp(App):
             self.refresh_query_list()
             self.query_one("#json_input", TextArea).focus()
             return
-        json_input = self.query_one("#json_input", TextArea)
+        json_input = self.query_one("#json_input", JsonInputArea)
         if self.focused is json_input and json_input.text:
-            json_input.text = ""
+            json_input.load_text("")
             return
         self.exit()
 
@@ -225,15 +243,15 @@ class JqStashApp(App):
         filter_ = self.query_one("#filter_input", Input).value.strip()
         results = self.query_one("#results", TextArea)
         if not filter_:
-            results.text = ""
+            results.load_text("")
             return
-        json_input = self.query_one("#json_input", TextArea).text
+        json_input = self.query_one("#json_input", JsonInputArea).text
         try:
             output = run_jq(json_input, filter_)
         except JqError as exc:
-            results.text = f"Error: {exc}"
+            results.load_text(f"Error: {exc}")
             return
-        results.text = output
+        results.load_text(output)
 
     def action_copy_output(self) -> None:
         output = self.query_one("#results", TextArea).text
