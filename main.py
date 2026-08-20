@@ -27,6 +27,7 @@ class JsonInputArea(TextArea):
         event.prevent_default()
         event.stop()
         self.load_text(_sanitize(event.text))
+        self.app.call_after_refresh(self.app._format_json_input)
 
 
 class QueryListItem(ListItem):
@@ -145,6 +146,14 @@ class JqStashApp(App):
         for q in self.store.search(term):
             list_view.append(QueryListItem(q))
 
+    def _format_json_input(self) -> None:
+        json_input = self.query_one("#json_input", JsonInputArea)
+        try:
+            parsed = json.loads(json_input.text)
+        except json.JSONDecodeError:
+            return
+        json_input.load_text(json.dumps(parsed, indent=2, ensure_ascii=False))
+
     def action_paste_json(self) -> None:
         try:
             text = pyperclip.paste()
@@ -152,6 +161,7 @@ class JqStashApp(App):
             self.notify(f"Clipboard error: {exc}", severity="error")
             return
         self.query_one("#json_input", JsonInputArea).load_text(_sanitize(text))
+        self._format_json_input()
 
     def action_format_json(self) -> None:
         json_input = self.query_one("#json_input", JsonInputArea)
