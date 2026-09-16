@@ -3,6 +3,7 @@ import json
 import re
 
 import pyperclip
+from textual import work
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
@@ -10,6 +11,9 @@ from textual.widgets import TextArea, ListView, ListItem, Label, Input, Footer, 
 
 from jq_runner import run_jq, JqError
 from query_store import QueryStore, Query
+from json_history import JsonHistoryStore, JsonHistoryEntry
+from http_client import send_request, RequestError
+from request_history import RequestHistoryStore, RequestHistoryEntry
 
 
 _CTRL_CHARS = re.compile(r"\x1b\[[0-9;?]*[A-Za-z~]|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -26,8 +30,10 @@ class JsonInputArea(TextArea):
     def on_paste(self, event) -> None:
         event.prevent_default()
         event.stop()
-        self.load_text(_sanitize(event.text))
+        sanitized = _sanitize(event.text)
+        self.load_text(sanitized)
         self.app.call_after_refresh(self.app._format_json_input)
+        self.app._remember_json(sanitized)
 
 
 class QueryListItem(ListItem):
@@ -69,6 +75,8 @@ class NewQueryModal(ModalScreen[Query | None]):
 
     def on_key(self, event) -> None:
         if event.key == "escape":
+            event.stop()
+            event.prevent_default()
             self.dismiss(None)
 
 
@@ -84,6 +92,113 @@ class LoadFileModal(ModalScreen[str | None]):
 
     def on_key(self, event) -> None:
         if event.key == "escape":
+            event.stop()
+            event.prevent_default()
+            self.dismiss(None)
+
+
+class HistoryListItem(ListItem):
+    def __init__(self, entry: JsonHistoryEntry, preview: str):
+        super().__init__(Label(preview))
+        self.entry = entry
+
+
+class JsonHistoryModal(ModalScreen[str | None]):
+    def __init__(self, entries: list[JsonHistoryEntry]):
+        super().__init__()
+        self.entries = entries
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="history_dialog"):
+            yield Label("JSON HISTORY  [↑↓ browse | ENTER load | ESC cancel]")
+            yield ListView(id="history_list")
+
+    def on_mount(self) -> None:
+        list_view = self.query_one("#history_list", ListView)
+        if not self.entries:
+            list_view.append(ListItem(Label("No history yet")))
+            return
+        for entry in self.entries:
+            preview = " ".join(entry.text.split())[:80]
+            list_view.append(HistoryListItem(entry, preview))
+        list_view.index = 0
+
+    def on_list_view_selected(self, event: ListView.Selected) -> None:
+        item = event.item
+        self.dismiss(item.entry.text if isinstance(item, HistoryListItem) else None)
+
+    def on_key(self, event) -> None:
+        if event.key == "escape":
+            event.stop()
+            event.prevent_default()
+            self.dismiss(None)
+
+
+class RequestHistoryListItem(ListItem):
+    def __init__(self, entry: RequestHistoryEntry):
+        super().__init__(Label(f"{entry.method} {entry.url}"))
+        self.entry = entry
+
+
+class RequestModal(ModalScreen[tuple[str, str, str, str] | None]):
+    def __init__(self, history: list[RequestHistoryEntry] | None = None):
+        super().__init__()
+        self.history = history or []
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="request_dialog"):
+            yield Label("Send Request  [ENTER to send | ESC cancel]")
+            yield Input(placeholder="GET", value="GET", id="req_method")
+            yield Input(placeholder="https://api.example.com/...", id="req_url")
+            yield Input(placeholder="Headers: Key: Value, Key2: Value2 (optional)", id="req_headers")
+            yield Input(placeholder="Body: JSON payload (optional)", id="req_body")
+            yield Label("RECENT REQUESTS  [↑↓ preview | ENTER send]")
+            yield ListView(id="req_history_list")
+
+    def on_mount(self) -> None:
+        list_view = self.query_one("#req_history_list", ListView)
+        if not self.history:
+            list_view.append(ListItem(Label("No previous requests")))
+            return
+        for entry in self.history:
+            list_view.append(RequestHistoryListItem(entry))
+        list_view.index = 0
+
+    def _fill_from(self, entry: RequestHistoryEntry) -> None:
+        self.query_one("#req_method", Input).value = entry.method
+        self.query_one("#req_url", Input).value = entry.url
+        self.query_one("#req_headers", Input).value = entry.headers
+        self.query_one("#req_body", Input).value = entry.body
+
+    def _try_send(self, method: str, url: str, headers: str, body: str) -> None:
+        method = (method or "GET").strip() or "GET"
+        url = url.strip()
+        if not url:
+            self.notify("URL required", severity="error")
+            return
+        self.dismiss((method, url, headers.strip(), body.strip()))
+
+    def on_list_view_highlighted(self, event: ListView.Highlighted) -> None:
+        if isinstance(event.item, RequestHistoryListItem):
+            self._fill_from(event.item.entry)
+
+    def on_list_view_selected(self, event: ListView.Selected) -> None:
+        if isinstance(event.item, RequestHistoryListItem):
+            entry = event.item.entry
+            self._try_send(entry.method, entry.url, entry.headers, entry.body)
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        self._try_send(
+            self.query_one("#req_method", Input).value,
+            self.query_one("#req_url", Input).value,
+            self.query_one("#req_headers", Input).value,
+            self.query_one("#req_body", Input).value,
+        )
+
+    def on_key(self, event) -> None:
+        if event.key == "escape":
+            event.stop()
+            event.prevent_default()
             self.dismiss(None)
 
 
@@ -100,13 +215,23 @@ class JqStashApp(App):
     #new_query_dialog, #load_file_dialog {
         width: 60; height: auto; border: thick $accent; padding: 1 2; background: $panel;
     }
+    #history_dialog {
+        width: 70; height: auto; border: thick $accent; padding: 1 2; background: $panel;
+    }
+    #history_list { height: 12; border: solid $primary; }
+    #request_dialog {
+        width: 70; height: auto; border: thick $accent; padding: 1 2; background: $panel;
+    }
+    #req_history_list { height: 8; border: solid $primary; }
     """
 
     BINDINGS = [
         ("ctrl+v", "paste_json", "Paste JSON"),
         ("ctrl+o", "load_file", "Load File"),
         ("ctrl+f", "format_json", "Format JSON"),
-        ("escape", "clear_or_quit", "Clear/Quit"),
+        ("ctrl+r", "show_history", "History"),
+        ("ctrl+g", "show_request", "Send Request"),
+        ("escape", "clear_or_quit", "Clear/Back"),
         ("n", "new_query", "New Query"),
         ("d", "delete_query", "Delete"),
         ("slash", "search", "Search"),
@@ -117,13 +242,15 @@ class JqStashApp(App):
     def __init__(self):
         super().__init__()
         self.store = QueryStore()
+        self.json_history = JsonHistoryStore()
+        self.request_history = RequestHistoryStore()
         self._filter_timer = None
 
     def compose(self) -> ComposeResult:
         yield Header()
         with Horizontal():
             with Vertical(id="left_pane"):
-                yield Label("JSON INPUT  [CTRL+V paste | CTRL+O load | CTRL+F format | ESC clear]")
+                yield Label("JSON INPUT  [CTRL+V paste | CTRL+O load | CTRL+F format | CTRL+R history | CTRL+G request | ESC clear]")
                 yield JsonInputArea(id="json_input", language="json", theme="monokai")
             with Vertical(id="right_pane"):
                 yield Input(placeholder="Search queries...", id="search_bar")
@@ -160,8 +287,49 @@ class JqStashApp(App):
         except Exception as exc:
             self.notify(f"Clipboard error: {exc}", severity="error")
             return
-        self.query_one("#json_input", JsonInputArea).load_text(_sanitize(text))
+        sanitized = _sanitize(text)
+        self.query_one("#json_input", JsonInputArea).load_text(sanitized)
         self._format_json_input()
+        self._remember_json(sanitized)
+
+    def _remember_json(self, text: str) -> None:
+        self.json_history.add(text)
+
+    def action_show_history(self) -> None:
+        def handle(text: str | None) -> None:
+            if text is None:
+                return
+            self.query_one("#json_input", JsonInputArea).load_text(text)
+            self._format_json_input()
+
+        self.push_screen(JsonHistoryModal(self.json_history.entries), handle)
+
+    def action_show_request(self) -> None:
+        def handle(result: tuple[str, str, str, str] | None) -> None:
+            if result is None:
+                return
+            method, url, headers, body = result
+            self.request_history.add(method, url, headers, body)
+            self.notify(f"Sending {method} {url}...")
+            self._send_request(method, url, headers, body)
+
+        self.push_screen(RequestModal(self.request_history.entries), handle)
+
+    @work(thread=True, exclusive=True)
+    def _send_request(self, method: str, url: str, headers: str, body: str) -> None:
+        try:
+            result = send_request(method, url, headers, body)
+        except RequestError as exc:
+            self.call_from_thread(self.notify, f"Request failed: {exc}", severity="error")
+            return
+        self.call_from_thread(self._apply_request_result, result)
+
+    def _apply_request_result(self, result) -> None:
+        self.notify(f"HTTP {result.status_code}")
+        json_input = self.query_one("#json_input", JsonInputArea)
+        json_input.load_text(result.body)
+        self._format_json_input()
+        self._remember_json(result.body)
 
     def action_format_json(self) -> None:
         json_input = self.query_one("#json_input", JsonInputArea)
@@ -182,6 +350,7 @@ class JqStashApp(App):
                 self.notify(f"Could not read file: {exc}", severity="error")
                 return
             self.query_one("#json_input", JsonInputArea).load_text(content)
+            self._remember_json(content)
 
         self.push_screen(LoadFileModal(), handle)
 
@@ -197,7 +366,7 @@ class JqStashApp(App):
         if self.focused is json_input and json_input.text:
             json_input.load_text("")
             return
-        self.exit()
+        json_input.focus()
 
     def action_new_query(self) -> None:
         def handle(result) -> None:
