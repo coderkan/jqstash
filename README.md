@@ -10,6 +10,7 @@ No database, no server. Everything is a local JSON file (`~/.jq_queries.json`).
 - **Saved queries** — name, describe, and tag your favorite filters; browse and preview them with `↑`/`↓`
 - **Syntax highlighting** — JSON input and results are colorized (Monokai theme, via `textual[syntax]`)
 - **One-key formatting** — `Ctrl+F` pretty-prints the pasted JSON
+- **JSON history** — `Ctrl+R` brings up your last 10 pasted/loaded JSON inputs so you can jump back to one
 - **Search** — filter your saved query list by name, filter text, description, or tag
 - **Clipboard in/out** — paste JSON with `Ctrl+V`, copy results with `Ctrl+C`
 - **Load from file** — `Ctrl+O` to pull JSON straight from disk
@@ -50,6 +51,7 @@ python3 -m venv venv
 | `Ctrl+V`  | Paste JSON into the input pane      |
 | `Ctrl+O`  | Load JSON from a file               |
 | `Ctrl+F`  | Format / pretty-print the JSON input |
+| `Ctrl+R`  | Browse recent JSON history and reload one |
 | `Tab`     | Move focus between panes            |
 | `↑` / `↓` | Browse saved queries (live preview) |
 | `Enter`   | Run the highlighted saved query     |

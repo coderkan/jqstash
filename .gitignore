@@ -20,3 +20,4 @@ venv/
 
 # User data (created at runtime, not project source)
 *.jq_queries.json
+*.jq_json_history.json

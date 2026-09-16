@@ -10,6 +10,7 @@ from textual.widgets import TextArea, ListView, ListItem, Label, Input, Footer, 
 
 from jq_runner import run_jq, JqError
 from query_store import QueryStore, Query
+from json_history import JsonHistoryStore, JsonHistoryEntry
 
 
 _CTRL_CHARS = re.compile(r"\x1b\[[0-9;?]*[A-Za-z~]|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -26,8 +27,10 @@ class JsonInputArea(TextArea):
     def on_paste(self, event) -> None:
         event.prevent_default()
         event.stop()
-        self.load_text(_sanitize(event.text))
+        sanitized = _sanitize(event.text)
+        self.load_text(sanitized)
         self.app.call_after_refresh(self.app._format_json_input)
+        self.app._remember_json(sanitized)
 
 
 class QueryListItem(ListItem):
@@ -87,6 +90,41 @@ class LoadFileModal(ModalScreen[str | None]):
             self.dismiss(None)
 
 
+class HistoryListItem(ListItem):
+    def __init__(self, entry: JsonHistoryEntry, preview: str):
+        super().__init__(Label(preview))
+        self.entry = entry
+
+
+class JsonHistoryModal(ModalScreen[str | None]):
+    def __init__(self, entries: list[JsonHistoryEntry]):
+        super().__init__()
+        self.entries = entries
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="history_dialog"):
+            yield Label("JSON HISTORY  [↑↓ browse | ENTER load | ESC cancel]")
+            yield ListView(id="history_list")
+
+    def on_mount(self) -> None:
+        list_view = self.query_one("#history_list", ListView)
+        if not self.entries:
+            list_view.append(ListItem(Label("No history yet")))
+            return
+        for entry in self.entries:
+            preview = " ".join(entry.text.split())[:80]
+            list_view.append(HistoryListItem(entry, preview))
+        list_view.index = 0
+
+    def on_list_view_selected(self, event: ListView.Selected) -> None:
+        item = event.item
+        self.dismiss(item.entry.text if isinstance(item, HistoryListItem) else None)
+
+    def on_key(self, event) -> None:
+        if event.key == "escape":
+            self.dismiss(None)
+
+
 class JqStashApp(App):
     TITLE = "JqStash"
     CSS = """
@@ -100,12 +138,17 @@ class JqStashApp(App):
     #new_query_dialog, #load_file_dialog {
         width: 60; height: auto; border: thick $accent; padding: 1 2; background: $panel;
     }
+    #history_dialog {
+        width: 70; height: auto; border: thick $accent; padding: 1 2; background: $panel;
+    }
+    #history_list { height: 12; border: solid $primary; }
     """
 
     BINDINGS = [
         ("ctrl+v", "paste_json", "Paste JSON"),
         ("ctrl+o", "load_file", "Load File"),
         ("ctrl+f", "format_json", "Format JSON"),
+        ("ctrl+r", "show_history", "History"),
         ("escape", "clear_or_quit", "Clear/Quit"),
         ("n", "new_query", "New Query"),
         ("d", "delete_query", "Delete"),
@@ -117,13 +160,14 @@ class JqStashApp(App):
     def __init__(self):
         super().__init__()
         self.store = QueryStore()
+        self.json_history = JsonHistoryStore()
         self._filter_timer = None
 
     def compose(self) -> ComposeResult:
         yield Header()
         with Horizontal():
             with Vertical(id="left_pane"):
-                yield Label("JSON INPUT  [CTRL+V paste | CTRL+O load | CTRL+F format | ESC clear]")
+                yield Label("JSON INPUT  [CTRL+V paste | CTRL+O load | CTRL+F format | CTRL+R history | ESC clear]")
                 yield JsonInputArea(id="json_input", language="json", theme="monokai")
             with Vertical(id="right_pane"):
                 yield Input(placeholder="Search queries...", id="search_bar")
@@ -160,8 +204,22 @@ class JqStashApp(App):
         except Exception as exc:
             self.notify(f"Clipboard error: {exc}", severity="error")
             return
-        self.query_one("#json_input", JsonInputArea).load_text(_sanitize(text))
+        sanitized = _sanitize(text)
+        self.query_one("#json_input", JsonInputArea).load_text(sanitized)
         self._format_json_input()
+        self._remember_json(sanitized)
+
+    def _remember_json(self, text: str) -> None:
+        self.json_history.add(text)
+
+    def action_show_history(self) -> None:
+        def handle(text: str | None) -> None:
+            if text is None:
+                return
+            self.query_one("#json_input", JsonInputArea).load_text(text)
+            self._format_json_input()
+
+        self.push_screen(JsonHistoryModal(self.json_history.entries), handle)
 
     def action_format_json(self) -> None:
         json_input = self.query_one("#json_input", JsonInputArea)
@@ -182,6 +240,7 @@ class JqStashApp(App):
                 self.notify(f"Could not read file: {exc}", severity="error")
                 return
             self.query_one("#json_input", JsonInputArea).load_text(content)
+            self._remember_json(content)
 
         self.push_screen(LoadFileModal(), handle)
 
