@@ -12,6 +12,7 @@ license = "MIT"
 dependencies = [
     "textual[syntax]>=8.2",
     "pyperclip>=1.9",
+    "requests>=2.31",
 ]
 
 [project.scripts]
@@ -21,4 +22,4 @@ jqstash = "main:main"
 Homepage = "https://github.com/erkanguzeler/jqstash"
 
 [tool.setuptools]
-py-modules = ["main", "jq_runner", "query_store", "config", "json_history"]
+py-modules = ["main", "jq_runner", "query_store", "config", "json_history", "http_client", "request_history"]

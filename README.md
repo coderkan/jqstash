@@ -11,6 +11,7 @@ No database, no server. Everything is a local JSON file (`~/.jq_queries.json`).
 - **Syntax highlighting** — JSON input and results are colorized (Monokai theme, via `textual[syntax]`)
 - **One-key formatting** — `Ctrl+F` pretty-prints the pasted JSON
 - **JSON history** — `Ctrl+R` brings up your last 10 pasted/loaded JSON inputs so you can jump back to one
+- **Send HTTP requests** — `Ctrl+G` opens a request form (method, URL, headers, body); the response body lands straight in the JSON INPUT pane, ready to filter. Your last 10 requests are remembered and pre-fill the form so you don't retype them
 - **Search** — filter your saved query list by name, filter text, description, or tag
 - **Clipboard in/out** — paste JSON with `Ctrl+V`, copy results with `Ctrl+C`
 - **Load from file** — `Ctrl+O` to pull JSON straight from disk
@@ -52,6 +53,7 @@ python3 -m venv venv
 | `Ctrl+O`  | Load JSON from a file               |
 | `Ctrl+F`  | Format / pretty-print the JSON input |
 | `Ctrl+R`  | Browse recent JSON history and reload one |
+| `Ctrl+G`  | Open the request form to fetch JSON from a URL |
 | `Tab`     | Move focus between panes            |
 | `↑` / `↓` | Browse saved queries (live preview) |
 | `Enter`   | Run the highlighted saved query     |
@@ -59,8 +61,9 @@ python3 -m venv venv
 | `N`       | Save the current filter as a new query |
 | `D`       | Delete the highlighted query        |
 | `Ctrl+C`  | Copy the results pane to clipboard  |
-| `Esc`     | Clear input, or close search/quit   |
-| `Q`       | Quit                                |
+| `Esc`     | Clear JSON input, close search, or cancel a dialog |
+| `Ctrl+Q`  | Quit (works anywhere, even mid-edit) |
+| `Q`       | Quit (only when focus isn't in a text field) |
 
 ## How it works
 
@@ -100,6 +103,7 @@ It's plain JSON, so it's easy to back up, sync, or edit by hand.
 | Filtering | `jq` subprocess | No reimplementation, full compatibility |
 | Storage | JSON file | No DB, portable, git-friendly |
 | Clipboard | `pyperclip` | Cross-platform copy/paste |
+| HTTP | `requests` | Fetch JSON straight from an API, runs on a background thread so the UI never blocks |
 
 ## License
 

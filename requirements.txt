@@ -1,2 +1,3 @@
 textual[syntax]>=8.2
 pyperclip>=1.9
+requests>=2.31
