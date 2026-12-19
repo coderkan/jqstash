@@ -17,9 +17,11 @@ No database, no server. Everything is a local JSON file (`~/.jq_queries.json`).
 - **Load from file** — `Ctrl+O` to pull JSON straight from disk
 - **Usage tracking** — each saved query records how often and when it was last run
 
-## Screenshot
+## Demo
 
-_TODO: add a screenshot or asciinema recording here._
+[![asciicast](https://asciinema.org/a/1276724.svg)](https://asciinema.org/a/1276724)
+
+_Click the preview to watch the full recording on asciinema._
 
 ## Requirements
 
